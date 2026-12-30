@@ -16,8 +16,8 @@ object CompressorUtils {
     private const val MIN_HEIGHT = 640.0
     private const val MIN_WIDTH = 368.0
 
-    // 1 second between I-frames
-    private const val I_FRAME_INTERVAL = 1
+    // 2 seconds between I-frames gives P-frames much better bit budget on 720p VBR
+    private const val I_FRAME_INTERVAL = 2
 
     fun prepareVideoWidth(
         mediaMetadataRetriever: MediaMetadataRetriever,
@@ -89,14 +89,22 @@ object CompressorUtils {
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
             )
 
+            val encType = outputFormat.getString(MediaFormat.KEY_MIME)
+            val encCaps = encType?.let { defaultEncoderCapabilities(it)?.encoderCapabilities }
+            val bitrateMode = if (encCaps?.isBitrateModeSupported(
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR,
+                ) == true
+            ) {
+                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+            } else {
+                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+            }
+
             setInteger(MediaFormat.KEY_FRAME_RATE, newFrameRate)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameInterval)
             // expected bps
             setInteger(MediaFormat.KEY_BIT_RATE, newBitrate)
-            setInteger(
-                MediaFormat.KEY_BITRATE_MODE,
-                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
-            )
+            setInteger(MediaFormat.KEY_BITRATE_MODE, bitrateMode)
 
 
 
@@ -135,10 +143,10 @@ object CompressorUtils {
     }
 
     private fun getIFrameIntervalRate(format: MediaFormat): Int {
-        return if (format.containsKey(MediaFormat.KEY_I_FRAME_INTERVAL)) format.getInteger(
-            MediaFormat.KEY_I_FRAME_INTERVAL
-        )
-        else I_FRAME_INTERVAL
+        if (format.containsKey(MediaFormat.KEY_I_FRAME_INTERVAL)) {
+            return format.getInteger(MediaFormat.KEY_I_FRAME_INTERVAL).coerceAtLeast(I_FRAME_INTERVAL)
+        }
+        return I_FRAME_INTERVAL
     }
 
     /**
